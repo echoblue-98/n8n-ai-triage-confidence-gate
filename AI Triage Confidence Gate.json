@@ -1,0 +1,261 @@
+{
+  "name": "AI Triage Confidence Gate",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Submit a Request",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Name"
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email"
+            },
+            {
+              "fieldLabel": "Request",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "79d34f86-85c2-4e9f-a5a2-a2c1cc316a81",
+      "name": "Submit a Request",
+      "webhookId": "5dcd4f63-1e7c-4dba-94b2-bd321eed47ac"
+    },
+    {
+      "parameters": {
+        "promptType": "=define",
+        "text": "=You are a triage assistant for an internal help desk.\nRead the request below and reply with ONLY valid JSON, no other text:\n{\n  \"category\": \"IT\" | \"Facilities\" | \"Finance\" | \"Other\",\n  \"priority\": \"High\" | \"Medium\" | \"Low\",\n  \"suggested_reply\": \"a short, polite first reply to the requester\",\n  \"confidence\": a number from 0 to 1,\n  \"reason\": \"one sentence explaining your confidence\"\n}\nIf the request is vague, missing details, or could fit more than one category, set confidence below 0.7.\n\nRequest from {{ $json.Name }}:\n{{ $json.Request }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        144,
+        48
+      ],
+      "id": "0a5c43b5-ac33-4244-94d2-9f4f3860fec0",
+      "name": "Basic LLM Chain",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        80,
+        256
+      ],
+      "id": "78af0f3d-a686-413f-b465-0d5abada89bb",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "twVIGbamYzuzgl3z",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.text;\nconst cleaned = raw.replace(/```json|```/g, '').trim();\nconst ai = JSON.parse(cleaned);\nconst form = $('Submit a Request').first().json;\n\nreturn [{\n  json: {\n    name: form.Name,\n    email: form.Email,\n    request: form.Request,\n    category: ai.category,\n    priority: ai.priority,\n    suggested_reply: ai.suggested_reply,\n    confidence: Number(ai.confidence),\n    reason: ai.reason\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        48
+      ],
+      "id": "0a2c1910-b537-433f-b2da-15439a38304b",
+      "name": "Parse AI Answer"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e5841a4f-0e35-441e-8cd8-8a3d047ae0ad",
+              "leftValue": "={{ $json.confidence }}",
+              "rightValue": 0.7,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        704,
+        48
+      ],
+      "id": "c1d51719-0117-40b9-b674-a8a3c31094be",
+      "name": "Confidence Gate"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5ca608ca-8de2-43ad-a2f3-5acd8cffa2f0",
+              "name": "route",
+              "value": "Auto-routed",
+              "type": "string"
+            },
+            {
+              "id": "6f202416-e6e0-46aa-bc21-57279b287e8d",
+              "name": "=assigned_team",
+              "value": "={{ $json.category }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        912,
+        -48
+      ],
+      "id": "028af732-7e42-4ef5-8ed0-5d9491c5bc0d",
+      "name": "Auto Route"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "61666b1c-8afd-48ad-bd0b-1fefc2fcca3d",
+              "name": "route",
+              "value": "Needs human review",
+              "type": "string"
+            },
+            {
+              "id": "a7ee76f7-1d37-41e3-bcaa-fe6a2ecc85fc",
+              "name": "assigned_team",
+              "value": "Human reviewer",
+              "type": "string"
+            },
+            {
+              "id": "fd35a061-7fce-419d-8819-6e1f176458e6",
+              "name": "=review_reason",
+              "value": "={{ $json.reason }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        912,
+        144
+      ],
+      "id": "10a93742-826c-48af-852d-126554f13623",
+      "name": "Flag for Human Review"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Submit a Request": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Answer": {
+      "main": [
+        [
+          {
+            "node": "Confidence Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confidence Gate": {
+      "main": [
+        [
+          {
+            "node": "Auto Route",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag for Human Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "9ea6f0c4-b92c-499f-8d07-3f2da9c48b4e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "77c6e76dac92ffaeb21333169801102af6d96f0d157963f3a3e8a02bc10a1003"
+  },
+  "id": "Z2ZFl4iMpr7gbqd3",
+  "tags": []
+}
